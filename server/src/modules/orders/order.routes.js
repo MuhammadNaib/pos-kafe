@@ -8,7 +8,11 @@ import parseId from '../../utils/parseId.js';
 const router = Router();
 
 router.post('/', validate(createOrderSchema), async (req, res) => {
-  const order = await orderService.createCashOrder(req.body, req.user.id);
+  const order =
+    req.body.paymentMethod === 'QRIS'
+      ? await orderService.createQrisOrder(req.body, req.user.id)
+      : await orderService.createCashOrder(req.body, req.user.id);
+
   res.status(201).json(order);
 });
 

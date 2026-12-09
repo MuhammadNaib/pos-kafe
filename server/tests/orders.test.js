@@ -111,13 +111,13 @@ describe('POST /api/orders', () => {
         expect(res.body).toEqual({ message: 'Jumlah harus 1 sampai 99' });
     });
 
-    it('menolak metode pembayaran selain tunai', async () => {
+    it('menolak metode pembayaran yang tidak dikenal', async () => {
         const res = await kasir
             .post('/api/orders')
-            .send({ items: [{ menuId: americano.id, quantity: 1 }], paymentMethod: 'QRIS' });
+            .send({ items: [{ menuId: americano.id, quantity: 1 }], paymentMethod: 'DEBIT' });
 
         expect(res.status).toBe(400);
-        expect(res.body).toEqual({ message: 'Metode pembayaran belum didukung' });
+        expect(res.body).toEqual({ message: 'Metode pembayaran tidak valid' });
     });
 
     it('pesanan lama tidak berubah saat menu diganti nama dan harga', async () => {

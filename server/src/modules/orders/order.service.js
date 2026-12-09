@@ -1,7 +1,9 @@
 import prisma from '../../lib/prisma.js';
 import HttpError from '../../utils/HttpError.js';
+import { createQrisCharge } from '../../lib/midtrans.js';
 
 const MAKS_JUMLAH = 99;
+const MASA_BERLAKU_QR_MENIT = 10;
 
 const orderSelect = {
   id: true,
@@ -94,6 +96,42 @@ export async function createCashOrder({ items, cashPaid }, cashierId) {
       select: orderSelect,
     });
   });
+}
+
+export async function createQrisOrder({ items }, cashierId) {
+  const orderItems = await susunItemPesanan(items);
+  const total = orderItems.reduce((jumlah, item) => jumlah + item.subtotal, 0);
+
+  const order = await prisma.$transaction(async (tx) => {
+    const dibuat = await tx.order.create({
+      data: { paymentMethod: 'QRIS', total, cashierId, items: { create: orderItems } },
+    });
+    const code = formatOrderCode(dibuat.id);
+
+    return tx.order.update({
+      where: { id: dibuat.id },
+      data: { code, paymentRef: `${code}-${Date.now().toString(36)}` },
+    });
+  });
+
+  try {
+    const { qrUrl, expiresAt } = await createQrisCharge({
+      orderId: order.paymentRef,
+      grossAmount: total,
+      expiryMinutes: MASA_BERLAKU_QR_MENIT,
+    });
+
+    const tersimpan = await prisma.order.update({
+      where: { id: order.id },
+      data: { qrUrl, expiresAt },
+      select: orderSelect,
+    });
+
+    return { ...tersimpan, qrUrl, expiresAt };
+  } catch (error) {
+    await prisma.order.update({ where: { id: order.id }, data: { paymentStatus: 'EXPIRED' } });
+    throw error;
+  }
 }
 
 export async function listOrders({ from, to, user }) {
