@@ -3,6 +3,9 @@ import prisma from '../src/lib/prisma.js';
 import HttpError from '../src/utils/HttpError.js';
 import { createQrisCharge } from '../src/lib/midtrans.js';
 import { loginAs } from './helpers/agent.js';
+import { createHash } from 'node:crypto';
+import request from 'supertest';
+import app from '../src/app.js';
 
 vi.mock('../src/lib/midtrans.js', async (importOriginal) => {
     const asli = await importOriginal();
@@ -104,5 +107,92 @@ describe('POST /api/orders dengan QRIS', () => {
 
         expect(res.status).toBe(400);
         expect(createQrisCharge).not.toHaveBeenCalled();
+    });
+});
+
+describe('POST /api/payments/midtrans (webhook)', () => {
+    function tandaTangani(body) {
+        const signature_key = createHash('sha512')
+            .update(body.order_id + body.status_code + body.gross_amount + process.env.MIDTRANS_SERVER_KEY)
+            .digest('hex');
+        return { ...body, signature_key };
+    }
+
+    async function buatPesananQris() {
+        const res = await pesanQris();
+        return prisma.order.findUnique({ where: { id: res.body.id } });
+    }
+
+    function notifikasi(order, transaction_status, ubah = {}) {
+        return tandaTangani({
+            order_id: order.paymentRef,
+            status_code: '200',
+            gross_amount: `${order.total}.00`,
+            transaction_status,
+            ...ubah,
+        });
+    }
+
+    function kirim(body) {
+        return request(app).post('/api/payments/midtrans').send(body);
+    }
+
+    async function statusPesanan(order) {
+        const terbaru = await prisma.order.findUnique({ where: { id: order.id } });
+        return terbaru.paymentStatus;
+    }
+
+    it('settlement yang sah menjadikan pesanan PAID, tanpa perlu login', async () => {
+        const order = await buatPesananQris();
+
+        const res = await kirim(notifikasi(order, 'settlement'));
+
+        expect(res.status).toBe(200);
+        expect(await statusPesanan(order)).toBe('PAID');
+    });
+
+    it('menolak signature palsu', async () => {
+        const order = await buatPesananQris();
+
+        const res = await kirim({ ...notifikasi(order, 'settlement'), signature_key: 'palsu' });
+
+        expect(res.status).toBe(403);
+        expect(res.body).toEqual({ message: 'Signature tidak valid' });
+        expect(await statusPesanan(order)).toBe('UNPAID');
+    });
+
+    it('notifikasi dobel atau terlambat tidak membuat status mundur', async () => {
+        const order = await buatPesananQris();
+
+        expect((await kirim(notifikasi(order, 'settlement'))).status).toBe(200);
+        expect((await kirim(notifikasi(order, 'settlement'))).status).toBe(200);
+        expect((await kirim(notifikasi(order, 'pending'))).status).toBe(200);
+
+        expect(await statusPesanan(order)).toBe('PAID');
+    });
+
+    it('expire menjadikan pesanan EXPIRED', async () => {
+        const order = await buatPesananQris();
+
+        await kirim(notifikasi(order, 'expire'));
+
+        expect(await statusPesanan(order)).toBe('EXPIRED');
+    });
+
+    it('mengabaikan nominal yang tidak sama dengan total pesanan', async () => {
+        const order = await buatPesananQris();
+
+        const res = await kirim(notifikasi(order, 'settlement', { gross_amount: '1.00' }));
+
+        expect(res.status).toBe(200);
+        expect(await statusPesanan(order)).toBe('UNPAID');
+    });
+
+    it('menjawab 200 untuk pesanan yang tidak dikenal', async () => {
+        const res = await kirim(
+            tandaTangani({ order_id: 'KS-999999-xyz', status_code: '200', gross_amount: '10000.00', transaction_status: 'settlement' }),
+        );
+
+        expect(res.status).toBe(200);
     });
 });

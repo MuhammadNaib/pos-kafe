@@ -1,6 +1,6 @@
 import prisma from '../../lib/prisma.js';
 import HttpError from '../../utils/HttpError.js';
-import { createQrisCharge } from '../../lib/midtrans.js';
+import { createQrisCharge, toPaymentStatus } from '../../lib/midtrans.js';
 
 const MAKS_JUMLAH = 99;
 const MASA_BERLAKU_QR_MENIT = 10;
@@ -183,4 +183,29 @@ export async function getOrder(id, user) {
   }
 
   return order;
+}
+
+export async function applyPaymentStatus(paymentRef, transactionStatus) {
+  const paymentStatus = toPaymentStatus(transactionStatus);
+  if (paymentStatus === 'UNPAID') return;
+
+  await prisma.order.updateMany({
+    where: { paymentRef, paymentStatus: 'UNPAID' },
+    data: { paymentStatus },
+  });
+}
+
+export async function handleMidtransNotification({ order_id, transaction_status, gross_amount }) {
+  if (typeof order_id !== 'string') return;
+
+  const order = await prisma.order.findUnique({ where: { paymentRef: order_id }, select: { total: true } });
+
+  if (!order) return;
+
+  if (Number(gross_amount) !== order.total) {
+    console.warn(`Midtrans: nominal ${gross_amount} tidak sama dengan total pesanan ${order_id}`);
+    return;
+  }
+
+  await applyPaymentStatus(order_id, transaction_status);
 }
