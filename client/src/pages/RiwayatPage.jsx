@@ -6,6 +6,14 @@ import { formatJam, formatRupiah } from '../lib/format.js';
 import { useAuth } from '../auth/AuthContext.jsx';
 import ReceiptModal from '../components/orders/ReceiptModal.jsx';
 
+const LABEL_METODE = { CASH: 'Tunai', QRIS: 'QRIS' };
+
+const STATUS_BAYAR = {
+  PAID: { label: 'Lunas', kelas: 'bg-pastel-hijau text-green-800' },
+  UNPAID: { label: 'Menunggu', kelas: 'bg-pastel-kuning text-kopi-900' },
+  EXPIRED: { label: 'Kedaluwarsa', kelas: 'bg-pastel-merah text-red-700' },
+};
+
 function tanggalHariIni() {
   const sekarang = new Date();
   const bulan = String(sekarang.getMonth() + 1).padStart(2, '0');
@@ -48,7 +56,8 @@ export default function RiwayatPage() {
     }
   }
 
-  const omzet = orders.reduce((jumlah, order) => jumlah + order.total, 0);
+  const lunas = orders.filter((order) => order.paymentStatus === 'PAID');
+  const omzet = lunas.reduce((jumlah, order) => jumlah + order.total, 0);
 
   return (
     <section>
@@ -73,8 +82,8 @@ export default function RiwayatPage() {
 
       <div className="mb-6 grid gap-4 sm:grid-cols-2">
         <div className="rounded-3xl bg-pastel-hijau px-6 py-5">
-          <p className="text-sm text-kopi-600">Jumlah transaksi</p>
-          <p className="mt-1 text-3xl font-extrabold tabular-nums">{status === 'ready' ? orders.length : '–'}</p>
+          <p className="text-sm text-kopi-600">Transaksi lunas</p>
+          <p className="mt-1 text-3xl font-extrabold tabular-nums">{status === 'ready' ? lunas.length : '–'}</p>
         </div>
         <div className="rounded-3xl bg-pastel-persik px-6 py-5">
           <p className="text-sm text-kopi-600">Omzet</p>
@@ -110,7 +119,7 @@ export default function RiwayatPage() {
 
       {status === 'ready' && orders.length > 0 && (
         <div className="overflow-x-auto rounded-3xl border border-garis bg-white">
-          <table className="w-full min-w-[36rem] text-left text-sm">
+          <table className="w-full min-w-[44rem] text-left text-sm">
             <thead className="border-b border-garis text-kopi-400">
               <tr>
                 <th className="px-5 py-3 font-medium">No. pesanan</th>
@@ -118,34 +127,53 @@ export default function RiwayatPage() {
                 {isAdmin && <th className="px-5 py-3 font-medium">Kasir</th>}
                 <th className="px-5 py-3 text-right font-medium">Item</th>
                 <th className="px-5 py-3 text-right font-medium">Total</th>
+                <th className="px-5 py-3 font-medium">Metode</th>
+                <th className="px-5 py-3 font-medium">Status</th>
                 <th className="px-5 py-3">
                   <span className="sr-only">Aksi</span>
                 </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-garis">
-              {orders.map((order) => (
-                <tr key={order.id} onClick={() => bukaStruk(order.id)} className="cursor-pointer hover:bg-latar">
-                  <td className="px-5 py-3 font-semibold">{order.code}</td>
-                  <td className="px-5 py-3 tabular-nums">{formatJam(order.createdAt)}</td>
-                  {isAdmin && <td className="px-5 py-3">{order.cashier.name}</td>}
-                  <td className="px-5 py-3 text-right tabular-nums">{order.itemCount}</td>
-                  <td className="px-5 py-3 text-right font-semibold tabular-nums">{formatRupiah(order.total)}</td>
-                  <td className="px-5 py-3 text-right">
-                    <button
-                      type="button"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        bukaStruk(order.id);
-                      }}
-                      aria-label={`Lihat struk ${order.code}`}
-                      className="inline-grid size-9 place-items-center rounded-full text-kopi-600 hover:bg-white hover:text-jeruk-600"
-                    >
-                      <IkonStruk className="size-4" />
-                    </button>
-                  </td>
-                </tr>
-              ))}
+                            {orders.map((order) => {
+                const bisaDibuka = order.paymentStatus === 'PAID';
+                const statusBayar = STATUS_BAYAR[order.paymentStatus];
+
+                return (
+                  <tr
+                    key={order.id}
+                    onClick={bisaDibuka ? () => bukaStruk(order.id) : undefined}
+                    className={bisaDibuka ? 'cursor-pointer hover:bg-latar' : 'text-kopi-400'}
+                  >
+                    <td className="px-5 py-3 font-semibold">{order.code}</td>
+                    <td className="px-5 py-3 tabular-nums">{formatJam(order.createdAt)}</td>
+                    {isAdmin && <td className="px-5 py-3">{order.cashier.name}</td>}
+                    <td className="px-5 py-3 text-right tabular-nums">{order.itemCount}</td>
+                    <td className="px-5 py-3 text-right font-semibold tabular-nums">{formatRupiah(order.total)}</td>
+                    <td className="px-5 py-3">{LABEL_METODE[order.paymentMethod]}</td>
+                    <td className="px-5 py-3">
+                      <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${statusBayar.kelas}`}>
+                        {statusBayar.label}
+                      </span>
+                    </td>
+                    <td className="h-15 px-5 py-3 text-right">
+                      {bisaDibuka && (
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            bukaStruk(order.id);
+                          }}
+                          aria-label={`Lihat struk ${order.code}`}
+                          className="inline-grid size-9 place-items-center rounded-full text-kopi-600 hover:bg-white hover:text-jeruk-600"
+                        >
+                          <IkonStruk className="size-4" />
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
