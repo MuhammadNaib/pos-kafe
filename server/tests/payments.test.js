@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import prisma from '../src/lib/prisma.js';
 import HttpError from '../src/utils/HttpError.js';
-import { createQrisCharge } from '../src/lib/midtrans.js';
+import { cancelTransaction, createQrisCharge, getTransactionStatus } from '../src/lib/midtrans.js';
 import { loginAs } from './helpers/agent.js';
 import { createHash } from 'node:crypto';
 import request from 'supertest';
@@ -47,6 +47,14 @@ function pesanQris(body = {}) {
         paymentMethod: 'QRIS',
         ...body,
     });
+}
+
+async function buatPesananQris(agent = kasir) {
+    const res = await agent.post('/api/orders').send({
+        items: [{ menuId: americano.id, quantity: 1 }],
+        paymentMethod: 'QRIS',
+    });
+    return prisma.order.findUnique({ where: { id: res.body.id } });
 }
 
 describe('POST /api/orders dengan QRIS', () => {
@@ -194,5 +202,111 @@ describe('POST /api/payments/midtrans (webhook)', () => {
         );
 
         expect(res.status).toBe(200);
+    });
+});
+
+describe('GET /api/orders/:id/payment (polling)', () => {
+    it('menanyakan Midtrans dan menjadikan PAID bila sudah settlement', async () => {
+        const order = await buatPesananQris();
+        vi.mocked(getTransactionStatus).mockResolvedValue('settlement');
+
+        const res = await kasir.get(`/api/orders/${order.id}/payment`);
+
+        expect(res.status).toBe(200);
+        expect(res.body.paymentStatus).toBe('PAID');
+        expect(getTransactionStatus).toHaveBeenCalledWith(order.paymentRef);
+    });
+
+    it('tetap UNPAID bila Midtrans masih pending', async () => {
+        const order = await buatPesananQris();
+        vi.mocked(getTransactionStatus).mockResolvedValue('pending');
+
+        const res = await kasir.get(`/api/orders/${order.id}/payment`);
+
+        expect(res.body.paymentStatus).toBe('UNPAID');
+    });
+
+    it('tidak menanyakan Midtrans untuk pesanan tunai', async () => {
+        const tunai = await kasir
+            .post('/api/orders')
+            .send({ items: [{ menuId: americano.id, quantity: 1 }], paymentMethod: 'CASH', cashPaid: 50000 });
+
+        const res = await kasir.get(`/api/orders/${tunai.body.id}/payment`);
+
+        expect(res.body.paymentStatus).toBe('PAID');
+        expect(getTransactionStatus).not.toHaveBeenCalled();
+    });
+
+    it('tidak menanyakan Midtrans untuk pesanan yang sudah lunas', async () => {
+        const order = await buatPesananQris();
+        await prisma.order.update({ where: { id: order.id }, data: { paymentStatus: 'PAID' } });
+
+        await kasir.get(`/api/orders/${order.id}/payment`);
+
+        expect(getTransactionStatus).not.toHaveBeenCalled();
+    });
+
+    it('bila Midtrans error: tetap 200 dengan status dari database', async () => {
+        const order = await buatPesananQris();
+        vi.mocked(getTransactionStatus).mockRejectedValue(new HttpError(502, 'Gagal menghubungi Midtrans, coba lagi'));
+
+        const res = await kasir.get(`/api/orders/${order.id}/payment`);
+
+        expect(res.status).toBe(200);
+        expect(res.body.paymentStatus).toBe('UNPAID');
+    });
+
+    it('kasir tidak bisa mengecek pesanan kasir lain', async () => {
+        const admin = await loginAs('ADMIN');
+        const milikAdmin = await buatPesananQris(admin);
+
+        const res = await kasir.get(`/api/orders/${milikAdmin.id}/payment`);
+
+        expect(res.status).toBe(404);
+        expect(res.body).toEqual({ message: 'Pesanan tidak ditemukan' });
+    });
+});
+
+describe('POST /api/orders/:id/cancel', () => {
+    it('membatalkan QRIS yang belum dibayar', async () => {
+        const order = await buatPesananQris();
+
+        const res = await kasir.post(`/api/orders/${order.id}/cancel`);
+
+        expect(res.status).toBe(200);
+        expect(res.body.paymentStatus).toBe('EXPIRED');
+        expect(cancelTransaction).toHaveBeenCalledWith(order.paymentRef);
+    });
+
+    it('menolak membatalkan pesanan tunai', async () => {
+        const tunai = await kasir
+            .post('/api/orders')
+            .send({ items: [{ menuId: americano.id, quantity: 1 }], paymentMethod: 'CASH', cashPaid: 50000 });
+
+        const res = await kasir.post(`/api/orders/${tunai.body.id}/cancel`);
+
+        expect(res.status).toBe(409);
+        expect(res.body).toEqual({ message: 'Pesanan tidak bisa dibatalkan' });
+        expect(cancelTransaction).not.toHaveBeenCalled();
+    });
+
+    it('menolak membatalkan pesanan yang sudah lunas', async () => {
+        const order = await buatPesananQris();
+        await prisma.order.update({ where: { id: order.id }, data: { paymentStatus: 'PAID' } });
+
+        const res = await kasir.post(`/api/orders/${order.id}/cancel`);
+
+        expect(res.status).toBe(409);
+        expect(res.body).toEqual({ message: 'Pesanan tidak bisa dibatalkan' });
+    });
+
+    it('kasir tidak bisa membatalkan pesanan kasir lain', async () => {
+        const admin = await loginAs('ADMIN');
+        const milikAdmin = await buatPesananQris(admin);
+
+        const res = await kasir.post(`/api/orders/${milikAdmin.id}/cancel`);
+
+        expect(res.status).toBe(404);
+        expect(res.body).toEqual({ message: 'Pesanan tidak ditemukan' });
     });
 });

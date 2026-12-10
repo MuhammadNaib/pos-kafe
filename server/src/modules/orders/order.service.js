@@ -1,6 +1,6 @@
 import prisma from '../../lib/prisma.js';
 import HttpError from '../../utils/HttpError.js';
-import { createQrisCharge, toPaymentStatus } from '../../lib/midtrans.js';
+import { cancelTransaction, createQrisCharge, getTransactionStatus, toPaymentStatus } from '../../lib/midtrans.js';
 
 const MAKS_JUMLAH = 99;
 const MASA_BERLAKU_QR_MENIT = 10;
@@ -208,4 +208,51 @@ export async function handleMidtransNotification({ order_id, transaction_status,
   }
 
   await applyPaymentStatus(order_id, transaction_status);
+}
+
+async function cariPesananMilik(id, user) {
+  const where = { id };
+
+  if (user.role !== 'ADMIN') {
+    where.cashierId = user.id;
+  }
+
+  const order = await prisma.order.findFirst({
+    where,
+    select: { id: true, paymentMethod: true, paymentStatus: true, paymentRef: true },
+  });
+
+  if (!order) {
+    throw new HttpError(404, 'Pesanan tidak ditemukan');
+  }
+
+  return order;
+}
+
+export async function syncPaymentStatus(id, user) {
+  const order = await cariPesananMilik(id, user);
+
+  if (order.paymentMethod === 'QRIS' && order.paymentStatus === 'UNPAID') {
+    try {
+      const transactionStatus = await getTransactionStatus(order.paymentRef);
+      await applyPaymentStatus(order.paymentRef, transactionStatus);
+    } catch (error) {
+      console.warn(`Gagal mengecek status ${order.paymentRef}:`, error.message);
+    }
+  }
+
+  return prisma.order.findUnique({ where: { id }, select: orderSelect });
+}
+
+export async function cancelQrisOrder(id, user) {
+  const order = await cariPesananMilik(id, user);
+
+  if (order.paymentMethod !== 'QRIS' || order.paymentStatus !== 'UNPAID') {
+    throw new HttpError(409, 'Pesanan tidak bisa dibatalkan');
+  }
+
+  await cancelTransaction(order.paymentRef);
+  await applyPaymentStatus(order.paymentRef, 'cancel');
+
+  return prisma.order.findUnique({ where: { id }, select: orderSelect });
 }

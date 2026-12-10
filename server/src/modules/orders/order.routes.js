@@ -42,4 +42,14 @@ router.get('/:id', async (req, res) => {
   res.json(order);
 });
 
+router.get('/:id/payment', async (req, res) => {
+  const order = await orderService.syncPaymentStatus(parseId(req.params.id), req.user);
+  res.json(order);
+});
+
+router.post('/:id/cancel', async (req, res) => {
+  const order = await orderService.cancelQrisOrder(parseId(req.params.id), req.user);
+  res.json(order);
+});
+
 export default router;
