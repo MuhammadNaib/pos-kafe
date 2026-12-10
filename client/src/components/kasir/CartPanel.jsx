@@ -1,8 +1,9 @@
-import { Minus, Plus, ShoppingBag, Trash2 } from 'lucide-react';
+import { Banknote, Minus, Plus, QrCode, ShoppingBag, Trash2 } from 'lucide-react';
 import { formatRupiah } from '../../lib/format.js';
 import { MAKS_JUMLAH, hitungJumlahItem, hitungTotal } from '../../lib/cart.js';
 
-export default function CartPanel({ items, dispatch, onBayar }) {
+
+export default function CartPanel({ items, dispatch, onBayar, onBayarQris, memprosesQris = false }) {
   const total = hitungTotal(items);
   const jumlahItem = hitungJumlahItem(items);
   const kosong = items.length === 0;
@@ -75,14 +76,26 @@ export default function CartPanel({ items, dispatch, onBayar }) {
           <span className="text-sm text-kopi-600">Total</span>
           <span className="text-xl font-extrabold tabular-nums">{formatRupiah(total)}</span>
         </div>
-        <button
-          type="button"
-          onClick={onBayar}
-          disabled={kosong}
-          className="mt-4 w-full rounded-xl bg-jeruk-500 py-3 text-sm font-bold text-white shadow-sm shadow-jeruk-500/30 hover:bg-jeruk-600 disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none"
-        >
-          Bayar tunai
-        </button>
+        <div className="mt-4 grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={onBayar}
+            disabled={kosong || memprosesQris}
+            className="flex items-center justify-center gap-1.5 rounded-xl bg-white py-3 text-sm font-bold text-kopi-900 ring-1 ring-garis hover:bg-latar disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Banknote className="size-4" />
+            Tunai
+          </button>
+          <button
+            type="button"
+            onClick={onBayarQris}
+            disabled={kosong || memprosesQris}
+            className="flex items-center justify-center gap-1.5 rounded-xl bg-jeruk-500 py-3 text-sm font-bold text-white shadow-sm shadow-jeruk-500/30 hover:bg-jeruk-600 disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none"
+          >
+            <QrCode className="size-4" />
+            {memprosesQris ? 'Memuat…' : 'QRIS'}
+          </button>
+        </div>
       </div>
     </aside>
   );

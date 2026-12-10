@@ -9,6 +9,7 @@ import CartPanel from '../components/kasir/CartPanel.jsx';
 import CashPaymentModal from '../components/kasir/CashPaymentModal.jsx';
 import Modal from '../components/ui/Modal.jsx';
 import ReceiptModal from '../components/orders/ReceiptModal.jsx';
+import QrisPaymentModal from '../components/kasir/QrisPaymentModal.jsx';
 
 
 export default function KasirPage() {
@@ -20,7 +21,9 @@ export default function KasirPage() {
   const [searchParams] = useSearchParams();
   const kataKunci = (searchParams.get('q') ?? '').trim();
   const [bayarTerbuka, setBayarTerbuka] = useState(false);
-    const [struk, setStruk] = useState(null);
+  const [struk, setStruk] = useState(null);
+  const [qris, setQris] = useState(null);
+  const [memprosesQris, setMemprosesQris] = useState(false);
 
   async function muatData() {
     try {
@@ -55,6 +58,32 @@ export default function KasirPage() {
 
     dispatch({ type: 'kosongkan' });
     setBayarTerbuka(false);
+    setStruk(order);
+    toast.success(`Pesanan ${order.code} lunas`);
+  }
+
+    async function bayarQris() {
+    setMemprosesQris(true);
+
+    try {
+      const order = await api('/orders', {
+        method: 'POST',
+        body: {
+          items: keranjang.map((item) => ({ menuId: item.menuId, quantity: item.quantity })),
+          paymentMethod: 'QRIS',
+        },
+      });
+      setQris(order);
+    } catch (error) {
+      toast.error(error.message);
+    } finally {
+      setMemprosesQris(false);
+    }
+  }
+
+  function qrisLunas(order) {
+    dispatch({ type: 'kosongkan' });
+    setQris(null);
     setStruk(order);
     toast.success(`Pesanan ${order.code} lunas`);
   }
@@ -121,7 +150,13 @@ export default function KasirPage() {
         </div>
       </section>
 
-      <CartPanel items={keranjang} dispatch={dispatch} onBayar={() => setBayarTerbuka(true)} />
+      <CartPanel
+        items={keranjang}
+        dispatch={dispatch}
+        onBayar={() => setBayarTerbuka(true)}
+        onBayarQris={bayarQris}
+        memprosesQris={memprosesQris}
+      />
 
       <Modal open={bayarTerbuka} title="Bayar tunai" onClose={() => setBayarTerbuka(false)}>
         <CashPaymentModal
@@ -130,7 +165,7 @@ export default function KasirPage() {
           onCancel={() => setBayarTerbuka(false)}
         />
       </Modal>
-
+      {qris && <QrisPaymentModal order={qris} onPaid={qrisLunas} onClose={() => setQris(null)} />}
       <ReceiptModal order={struk} onClose={() => setStruk(null)} closeLabel="Pesanan baru" />
     </div>
   );

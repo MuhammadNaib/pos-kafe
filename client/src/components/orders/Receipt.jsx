@@ -38,6 +38,7 @@ export default function Receipt({ order }) {
       <div className="my-2 border-t border-dashed border-black" />
 
       <Baris label="TOTAL" nilai={formatRupiah(order.total)} tebal />
+      {order.paymentMethod === 'QRIS' && <Baris label="Bayar" nilai="QRIS" />}
       {order.paymentMethod === 'CASH' && (
         <>
           <Baris label="Tunai" nilai={formatRupiah(order.cashPaid)} />
