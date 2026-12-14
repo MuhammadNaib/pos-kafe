@@ -121,7 +121,7 @@ describe('POST /api/orders dengan QRIS', () => {
 describe('POST /api/payments/midtrans (webhook)', () => {
     function tandaTangani(body) {
         const signature_key = createHash('sha512')
-            .update(body.order_id + body.status_code + body.gross_amount + process.env.MIDTRANS_SERVER_KEY)
+            .update(body.order_id + body.status_code + body.gross_amount + process.env.MIDTRANS_SIGNATURE_KEY)
             .digest('hex');
         return { ...body, signature_key };
     }
